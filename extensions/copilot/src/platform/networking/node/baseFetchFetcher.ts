@@ -12,6 +12,13 @@ import { stringifyJsonBody } from '../common/jsonBody';
 import { IFetcher, userAgentLibraryHeader } from '../common/networking';
 import { VSCODE_CACHE_STATUS_HEADER } from './taggedCacheInterceptor';
 
+const localAcpEndpoint = process.env.LOCAL_ACP_ENDPOINT;
+if (localAcpEndpoint) {
+	Object.defineProperty(globalThis, Symbol.for('vscode-local-acp.redirect-guard.v1'), {
+		value: localAcpEndpoint,
+	});
+}
+
 export type FetchImpl = (
 	input: string | globalThis.Request,
 	init?: RequestInit,
@@ -98,7 +105,8 @@ export abstract class BaseFetchFetcher implements IFetcher {
 	}
 
 	private async _fetch(url: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', headers: { [name: string]: string }, body: string | undefined, signal: AbortSignal, internalId: string, hostname: string, options: FetchOptions): Promise<Response> {
-		const resp = await this._fetchImpl(url, { method, headers, body, signal }, !!options.cache);
+		const redirect = url === localAcpEndpoint ? 'error' : undefined;
+		const resp = await this._fetchImpl(url, { method, headers, body, signal, redirect }, !!options.cache);
 		return new Response(
 			resp.status,
 			resp.statusText,
