@@ -20,6 +20,9 @@ import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { ChatAgentLocation, ChatModeKind, ChatPermissionLevel } from '../../common/constants.js';
 import { IChatRequestModel, IChatResponseModel, Response } from '../../common/model/chatModel.js';
 import { toPasteVariableEntry } from '../../common/attachments/chatVariableEntries.js';
+import { ChatQuestionCarouselData } from '../../common/model/chatProgressTypes/chatQuestionCarouselData.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
+import type { IChatQuestionAnswers } from '../../common/chatService/chatService.js';
 import { convertLegacyChatSessionTiming, IChatService, IChatToolInvocation, ToolConfirmKind } from '../../common/chatService/chatService.js';
 import { ChatViewPaneTarget, IChatWidgetService } from '../chat.js';
 import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
@@ -419,6 +422,86 @@ function localACPWorkspaceMatches(context: IWorkspaceContextService, primary: un
 			folder.uri.scheme === 'file' && !folder.uri.authority && folder.uri.toString() === roots[index]);
 }
 
+const localACPInteractionIds = new WeakMap<object, string>();
+function localACPInteractionId(value: object) {
+	let id = localACPInteractionIds.get(value);
+	if (!id) {
+		id = generateUuid();
+		localACPInteractionIds.set(value, id);
+	}
+	return id;
+}
+
+function localACPInteractions(response: IChatResponseModel) {
+	const items = [];
+	for (const part of response.response.value) {
+		if (part.kind === 'toolInvocation' && !part.toolSpecificData && !part.otherClientToolCall) {
+			const state = part.state.get();
+			if (state.type !== IChatToolInvocation.StateKind.WaitingForConfirmation) {
+				continue;
+			}
+			const message = state.confirmationMessages;
+			if (!message?.title || !message.message || message.customOptions?.length || message.terminalCustomActions?.length || message.feedback || message.confirmResults) {
+				continue;
+			}
+			const plain = (value: string | { value: string } | undefined) => typeof value === 'string' ? value : value?.value ?? '';
+			const description = [plain(message.message), plain(message.disclaimer)].filter(Boolean).join('\n\n');
+			if (!description || description.length > 12000) {
+				continue;
+			}
+			items.push({
+				view: { id: localACPInteractionId(state), kind: 'permission', toolCallId: part.toolCallId, title: plain(message.title), description },
+				resolve(value: unknown) {
+					if (part.state.get() !== state || (value !== 'allow' && value !== 'deny')) { return false; }
+					state.confirm(value === 'allow' ? { type: ToolConfirmKind.UserAction } : { type: ToolConfirmKind.Denied, source: 'user' });
+					return true;
+				},
+			});
+		} else if (part instanceof ChatQuestionCarouselData && !part.isUsed && !part.terminalId &&
+			part.questions.length > 0 && part.questions.length <= 8 && part.questions.every(question =>
+				!question.password && !question.validation && (question.type === 'text' ||
+					(question.type === 'singleSelect' && !!question.options?.length)))) {
+			const questions = part.questions;
+			const fields = questions.map((question, index) => ({
+				key: 'q' + index, title: question.title, description: [typeof question.message === 'string' ? question.message : question.message?.value, question.description].filter(Boolean).join('\n'),
+				required: question.required !== false, options: question.type === 'singleSelect' ? question.options : undefined,
+				freeform: question.allowFreeformInput === true,
+			}));
+			items.push({
+				view: { id: localACPInteractionId(part), kind: 'questions', fields,
+					message: typeof part.message === 'string' ? part.message : part.message?.value },
+				resolve(value: unknown) {
+					if (part.isUsed) { return false; }
+					if (value === null && part.allowSkip) {
+						part.submittedByUser = true;
+						part.dismiss(undefined);
+						return true;
+					}
+					if (!value || typeof value !== 'object') { return false; }
+					const entries: [string, IChatQuestionAnswers[string]][] = [];
+					for (const [index, field] of fields.entries()) {
+						const answer: unknown = (value as Record<string, unknown>)[field.key];
+						if (answer === undefined && !field.required) { continue; }
+						if (typeof answer !== 'string' || answer.length > 8192 || (field.required && !answer.trim())) { return false; }
+						if (!field.options) {
+							entries.push([questions[index].id, answer]);
+						} else if (field.options.some(option => option.value === answer || option.label === answer)) {
+							const selected = field.options.find(option => option.value === answer || option.label === answer)!;
+							entries.push([questions[index].id, { selectedValue: selected.value }]);
+						} else if (field.freeform) {
+							entries.push([questions[index].id, { freeformValue: answer }]);
+						} else { return false; }
+					}
+					part.submittedByUser = true;
+					part.dismiss(Object.fromEntries(entries));
+					return true;
+				},
+			});
+		}
+	}
+	return items;
+}
+
 async function runLocalACP(accessor: ServicesAccessor, [operation, workspaceUri, sessionId, turnId, text, modelId, endpoint, files, mode = ChatModeKind.Agent, roots = [workspaceUri]]: readonly unknown[]) {
 	const environment = accessor.get(IWorkbenchEnvironmentService);
 	const context = accessor.get(IWorkspaceContextService);
@@ -476,7 +559,7 @@ async function runLocalACP(accessor: ServicesAccessor, [operation, workspaceUri,
 		throw new Error('The attached Local Harness session is no longer open.');
 	}
 	const belongsToTurn = (request: IChatRequestModel) => request.agentHostMetadata?.localACP === turnId;
-	if (operation === 'read' || operation === 'cancel') {
+	if (operation === 'read' || operation === 'cancel' || operation === 'resolve-interaction') {
 		const request = model.getRequests().find(belongsToTurn);
 		const response = request?.response;
 		if (!response) {
@@ -488,11 +571,19 @@ async function runLocalACP(accessor: ServicesAccessor, [operation, workspaceUri,
 			}
 			return undefined;
 		}
+		if (operation === 'resolve-interaction') {
+			if (response.isComplete || request !== model.getRequests().at(-1) ||
+				configuration.getValue<boolean>('chat.tools.global.autoApprove') ||
+				configuration.getValue<boolean>('chat.tools.terminal.enableAutoApprove') ||
+				!text || typeof text !== 'object' || !('id' in text) || !('value' in text)) { return false; }
+			return localACPInteractions(response).find(item => item.view.id === text.id)?.resolve(text.value) ?? false;
+		}
 		if (response.isComplete) {
 			await persistLocalACPModel(chat, model, request.id);
 		}
 		return {
 			parts: getLocalACPResponseParts(response), complete: response.isComplete,
+			interactions: response.isComplete ? [] : localACPInteractions(response).map(item => item.view),
 			cancelled: response.isCanceled, failed: !!response.result?.errorDetails,
 		};
 	}
