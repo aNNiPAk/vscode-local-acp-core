@@ -35,6 +35,7 @@ import { type AgentSandboxCertificateOperation, COPILOT_CLI_AGENT_PROVIDER_ID } 
 import { AGENT_HOST_ENABLED_CONTEXT_KEY } from '../../../../../platform/agentHost/common/agentHostEnablementService.js';
 import { StateComponents } from '../../../../../platform/agentHost/common/state/sessionState.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { IWorkspaceTrustManagementService } from '../../../../../platform/workspace/common/workspaceTrust.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IQuickInputService, IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
@@ -323,6 +324,12 @@ class LogChatIndexAction extends Action2 {
 	}
 }
 
+function isLocalACPAllowed(accessor: ServicesAccessor, environment: IWorkbenchEnvironmentService): boolean {
+	return environment.isExtensionDevelopment ||
+		(accessor.get(IConfigurationService).inspect<boolean>('localAcp.enabled').userLocalValue === true &&
+			accessor.get(IWorkspaceTrustManagementService).isWorkspaceTrusted());
+}
+
 function localACPResultText(details: unknown): string | undefined {
 	return details && typeof details === 'object' && 'output' in details && typeof details.output === 'string'
 		? details.output.slice(0, 16384) : undefined;
@@ -511,7 +518,7 @@ async function runLocalACP(accessor: ServicesAccessor, [operation, workspaceUri,
 	const workspace = context.getWorkspace();
 	const validWorkspace = () => context.getWorkspace().id === workspace.id &&
 		localACPWorkspaceMatches(context, workspaceUri, roots);
-	if (!environment.isExtensionDevelopment || environment.remoteAuthority || !validWorkspace()) {
+	if (!isLocalACPAllowed(accessor, environment) || environment.remoteAuthority || !validWorkspace()) {
 		throw new Error('Expected a matching local workspace.');
 	}
 
@@ -678,7 +685,7 @@ async function listLocalACPModels(accessor: ServicesAccessor, endpoint: string) 
 async function validateLocalACPModel(accessor: ServicesAccessor, modelId: string, endpoint: string) {
 	const environment = accessor.get(IWorkbenchEnvironmentService);
 	const models = accessor.get(ILanguageModelsService);
-	if (!environment.isExtensionDevelopment || environment.remoteAuthority || !modelId) {
+	if (!isLocalACPAllowed(accessor, environment) || environment.remoteAuthority || !modelId) {
 		return undefined;
 	}
 	let allowed: URL;
@@ -735,7 +742,7 @@ async function readLocalACPCatalog(accessor: ServicesAccessor, workspaceUri: str
 	const chat = accessor.get(IChatService);
 	const agentSessions = accessor.get(IAgentSessionsService);
 	const workspace = context.getWorkspace();
-	if (!environment.isExtensionDevelopment || environment.remoteAuthority ||
+	if (!isLocalACPAllowed(accessor, environment) || environment.remoteAuthority ||
 		!localACPWorkspaceMatches(context, workspaceUri, roots) || !Number.isSafeInteger(offset) || offset < 0) {
 		throw new Error('Expected the current local workspace and a valid history offset.');
 	}
@@ -822,7 +829,7 @@ async function readLocalACPCatalog(accessor: ServicesAccessor, workspaceUri: str
 async function readLocalACPFixtureResponse(accessor: ServicesAccessor, expectedResource: string, expectedPrompt: string) {
 	const environment = accessor.get(IWorkbenchEnvironmentService);
 	const model = accessor.get(IChatWidgetService).lastFocusedWidget?.viewModel?.model;
-	if (!environment.isExtensionDevelopment || environment.remoteAuthority ||
+	if (!isLocalACPAllowed(accessor, environment) || environment.remoteAuthority ||
 		!model || model.sessionResource.scheme !== 'vscode-chat-session' ||
 		model.sessionResource.authority !== 'local' || model.sessionResource.toString() !== expectedResource ||
 		(expectedPrompt !== 'Reply to the local harness control request.' &&
@@ -844,7 +851,7 @@ async function inspectPersistedLocalACP(accessor: ServicesAccessor, expectedReso
 	const environment = accessor.get(IWorkbenchEnvironmentService);
 	const chat = accessor.get(IChatService);
 	const widgets = accessor.get(IChatWidgetService);
-	if (!environment.isExtensionDevelopment || environment.remoteAuthority) {
+	if (!isLocalACPAllowed(accessor, environment) || environment.remoteAuthority) {
 		throw new Error('Expected a local development window.');
 	}
 
@@ -895,7 +902,7 @@ async function observeLocalACP(accessor: ServicesAccessor) {
 	const chat = accessor.get(IChatService);
 	const model = accessor.get(IChatWidgetService).lastFocusedWidget?.viewModel?.model;
 	const resource = model?.sessionResource;
-	if (!environment.isExtensionDevelopment || environment.remoteAuthority ||
+	if (!isLocalACPAllowed(accessor, environment) || environment.remoteAuthority ||
 		!model || resource?.scheme !== 'vscode-chat-session' || resource.authority !== 'local') {
 		throw new Error('Expected a local chat in a development window.');
 	}
