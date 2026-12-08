@@ -562,6 +562,12 @@ async function runLocalACP(accessor: ServicesAccessor, [operation, workspaceUri,
 	}
 	const model = chat.getSession(resource);
 	const widget = widgets.getWidgetBySessionResource(resource);
+	if (operation === 'selected-model') {
+		if (!model || widget?.viewModel?.model !== model || ('isImported' in model && model.isImported === true)) {
+			return undefined;
+		}
+		return resolveLocalACPSelectedModel(accessor, widget.input.currentLanguageModel);
+	}
 	if (!model || ('isImported' in model && model.isImported === true) || typeof turnId !== 'string') {
 		throw new Error('The attached Local Harness session is no longer open.');
 	}
@@ -680,6 +686,34 @@ async function listLocalACPModels(accessor: ServicesAccessor, endpoint: string) 
 	const configured = await Promise.all([...candidates].map(async ([value, name]) =>
 		await validateLocalACPModel(accessor, value, endpoint) ? { value, name } : undefined));
 	return configured.filter(model => model !== undefined);
+}
+
+async function resolveLocalACPSelectedModel(accessor: ServicesAccessor, identifier: string | undefined) {
+	if (!identifier) {
+		return undefined;
+	}
+	const models = accessor.get(ILanguageModelsService);
+	const metadata = models.lookupLanguageModel(identifier);
+	if (!metadata || metadata.vendor !== 'customendpoint') {
+		return undefined;
+	}
+	const groups = models.getLanguageModelGroups('customendpoint').filter(group => group.modelIdentifiers.includes(identifier));
+	const config = groups.length === 1 ? groups[0].group : undefined;
+	if (!config || !Array.isArray(config.models)) {
+		return undefined;
+	}
+	const candidates = config.models.filter(model => model?.id === metadata.id);
+	if (candidates.length !== 1 || typeof candidates[0].url !== 'string') {
+		return undefined;
+	}
+	let endpoint = candidates[0].url;
+	if (!endpoint.includes('/responses') && !endpoint.includes('/chat/completions') && !endpoint.includes('/messages')) {
+		endpoint = endpoint.replace(/\/$/, '');
+		endpoint += /\/v\d+$/.test(endpoint) ? '/chat/completions' : '/v1/chat/completions';
+	}
+	return (await validateLocalACPModel(accessor, metadata.id, endpoint)) === identifier
+		? { modelId: metadata.id, endpoint }
+		: undefined;
 }
 
 async function validateLocalACPModel(accessor: ServicesAccessor, modelId: string, endpoint: string) {
@@ -965,6 +999,12 @@ class InspectChatModelAction extends Action2 {
 	}
 
 	override async run(accessor: ServicesAccessor, ...args: unknown[]) {
+		if (args[0] === 'local-acp-follow-model') {
+			const environment = accessor.get(IWorkbenchEnvironmentService);
+			return !environment.remoteAuthority && isLocalACPAllowed(accessor, environment)
+				? { version: 1, embeddedContext: true, multiRoot: true }
+				: undefined;
+		}
 		if (args[0] === 'local-acp-session') {
 			return runLocalACP(accessor, args.slice(1));
 		}
