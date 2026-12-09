@@ -562,11 +562,38 @@ async function runLocalACP(accessor: ServicesAccessor, [operation, workspaceUri,
 	}
 	const model = chat.getSession(resource);
 	const widget = widgets.getWidgetBySessionResource(resource);
-	if (operation === 'selected-model') {
+	if (operation === 'selected-model' || operation === 'model-options' || operation === 'set-model') {
 		if (!model || widget?.viewModel?.model !== model || ('isImported' in model && model.isImported === true)) {
 			return undefined;
 		}
-		return resolveLocalACPSelectedModel(accessor, widget.input.currentLanguageModel);
+		if (operation === 'selected-model') {
+			return resolveLocalACPSelectedModel(accessor, widget.input.currentLanguageModel);
+		}
+		const models = accessor.get(ILanguageModelsService);
+		const identifiers = [...new Set(models.getLanguageModelGroups('customendpoint').flatMap(group => group.modelIdentifiers))];
+		if (operation === 'set-model') {
+			if (typeof modelId !== 'string' || model.requestInProgress.get()) {
+				return false;
+			}
+			const matches = identifiers.filter(id => models.lookupLanguageModel(id)?.id === modelId);
+			if (matches.length !== 1 || !(await resolveLocalACPSelectedModel(accessor, matches[0])) ||
+				!validWorkspace() || widgets.getWidgetBySessionResource(resource) !== widget ||
+				widget.viewModel?.model !== model || model.requestInProgress.get()) {
+				return false;
+			}
+			return await widget.input.requestModelByIdentifier(matches[0]) && widget.input.currentLanguageModel === matches[0];
+		}
+		const current = widget.input.currentLanguageModel;
+		const choices = await Promise.all(identifiers.map(async id => {
+			const resolved = await resolveLocalACPSelectedModel(accessor, id);
+			return resolved ? { id, value: resolved.modelId, name: models.lookupLanguageModel(id)?.name ?? resolved.modelId } : undefined;
+		}));
+		if (!validWorkspace() || widgets.getWidgetBySessionResource(resource) !== widget || widget.viewModel?.model !== model) {
+			return undefined;
+		}
+		const allowed = choices.filter(choice => choice !== undefined);
+		return { currentValue: allowed.find(choice => choice.id === current)?.value,
+			options: allowed.map(({ value, name }) => ({ value, name })) };
 	}
 	if (!model || ('isImported' in model && model.isImported === true) || typeof turnId !== 'string') {
 		throw new Error('The attached Local Harness session is no longer open.');
@@ -1002,7 +1029,7 @@ class InspectChatModelAction extends Action2 {
 		if (args[0] === 'local-acp-follow-model') {
 			const environment = accessor.get(IWorkbenchEnvironmentService);
 			return !environment.remoteAuthority && isLocalACPAllowed(accessor, environment)
-				? { version: 1, embeddedContext: true, multiRoot: true }
+				? { version: 1, embeddedContext: true, multiRoot: true, modelSync: true }
 				: undefined;
 		}
 		if (args[0] === 'local-acp-session') {
