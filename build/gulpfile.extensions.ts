@@ -228,7 +228,10 @@ const tasks = compilations.map(tsconfigFile => createExtensionTasks(tsconfigFile
 const transpileExtensionsTask = task.define('transpile-extensions', task.parallel(...tasks.map(t => t.transpileTask)));
 task.task(transpileExtensionsTask);
 
-export const compileExtensionsTask = task.define('compile-extensions', task.parallel(...tasks.map(t => t.compileTask)));
+const compileTasks = tasks.map(t => t.compileTask);
+export const compileExtensionsTask = task.define('compile-extensions', process.env['VSCODE_LIMIT_EXTENSION_BUILDS'] === '1'
+	? task.series(...Array.from({ length: Math.ceil(compileTasks.length / 2) }, (_, i) => task.parallel(...compileTasks.slice(i * 2, i * 2 + 2))))
+	: task.parallel(...compileTasks));
 task.task(compileExtensionsTask);
 
 export const watchExtensionsTask = task.define('watch-extensions', task.parallel(...tasks.map(t => t.watchTask)));

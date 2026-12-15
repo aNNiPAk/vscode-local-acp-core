@@ -122,6 +122,8 @@ export function compileTask(src: string, out: string): task.Task {
 
 		const compile = createCompile(src, { build: false, emitError: true, transpileOnly: { esbuild: true }, preserveEnglish: false });
 		const srcPipe = gulp.src(`${src}/**`, { base: `${src}` });
+		const limited = process.env['VSCODE_LIMIT_EXTENSION_BUILDS'] === '1';
+		const check = () => spawnTsgo(compile.projectPath, { taskName: `compile-${path.basename(src)}`, noEmit: true });
 		const generator = new MonacoGenerator(false);
 		if (src === 'src') {
 			generator.execute();
@@ -132,9 +134,12 @@ export function compileTask(src: string, out: string): task.Task {
 			.pipe(compile())
 			.pipe(gulp.dest(out)));
 
-		const typecheck = spawnTsgo(compile.projectPath, { taskName: `compile-${path.basename(src)}`, noEmit: true });
-
-		await Promise.all([emit, typecheck]);
+		if (limited) {
+			await emit;
+			await check();
+		} else {
+			await Promise.all([emit, check()]);
+		}
 	};
 
 	task.taskName = `compile-${path.basename(src)}`;
