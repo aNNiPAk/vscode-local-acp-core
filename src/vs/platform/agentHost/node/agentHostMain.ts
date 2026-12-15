@@ -259,7 +259,7 @@ async function startAgentHost(): Promise<void> {
 			if (pi) {
 				providerService.registerProvider(instantiationService.createInstance(PiAgent, {
 					workspace: pi.workspace ? URI.file(pi.workspace) : undefined,
-					executable: pi.executable, extension: pi.extension, sessionDirectory: pi.sessionDirectory,
+					executable: pi.executable, entryPoint: pi.entryPoint, extension: pi.extension, sessionDirectory: pi.sessionDirectory,
 				}));
 			}
 		} catch (error) {

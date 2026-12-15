@@ -9,6 +9,7 @@ import * as path from 'path';
 
 export interface IPiAgentConfiguration {
 	readonly executable: string;
+	readonly entryPoint?: string;
 	readonly extension: string;
 	readonly sessionDirectory: string;
 	readonly workspace?: string;
@@ -42,7 +43,7 @@ export function resolvePiAgentConfiguration(env: NodeJS.ProcessEnv, extension: s
 		}
 		throw error;
 	}
-	const config = JSON.parse(contents) as { version?: unknown; enabled?: unknown; executable?: unknown; sessionDirectory?: unknown };
+	const config = JSON.parse(contents) as { version?: unknown; enabled?: unknown; executable?: unknown; entryPoint?: unknown; sessionDirectory?: unknown };
 	if (config.version !== 1 || typeof config.enabled !== 'boolean') {
 		throw new Error('Unsupported Pi Agent configuration.');
 	}
@@ -52,6 +53,12 @@ export function resolvePiAgentConfiguration(env: NodeJS.ProcessEnv, extension: s
 	if (typeof config.executable !== 'string' || !/^[a-zA-Z]:[\\/].*\.exe$/i.test(config.executable) ||
 		typeof config.sessionDirectory !== 'string' || !/^[a-zA-Z]:[\\/]/.test(config.sessionDirectory)) {
 		throw new Error('Pi Agent configuration requires absolute local executable and session paths.');
+	}
+	if (config.entryPoint !== undefined) {
+		if (typeof config.entryPoint !== 'string' || !path.isAbsolute(config.entryPoint) || !['.js', '.cjs', '.mjs'].includes(path.extname(config.entryPoint).toLowerCase()) || path.basename(config.executable).toLowerCase() !== 'node.exe') {
+			throw new Error('Invalid Pi Node.js entry point.');
+		}
+		return { executable: config.executable, extension, sessionDirectory: config.sessionDirectory, entryPoint: config.entryPoint };
 	}
 	return { executable: config.executable, extension, sessionDirectory: config.sessionDirectory };
 }

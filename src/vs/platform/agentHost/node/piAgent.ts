@@ -46,6 +46,7 @@ const clientToolHandshake = 'vscode-agent-host-tool-call-v1';
 export interface PiAgentOptions {
 	readonly workspace?: URI;
 	readonly executable: string;
+	readonly entryPoint?: string;
 	readonly extension: string;
 	readonly sessionDirectory: string;
 
@@ -119,6 +120,10 @@ export class PiAgent extends Disposable implements IAgent {
 	private _default?: ModelSelection;
 	private _catalog?: PiRpcProcess;
 
+	private _cliArgs(args: string[]): string[] {
+		return this._options.entryPoint ? [this._options.entryPoint, ...args] : args;
+	}
+
 	constructor(
 		private readonly _options: PiAgentOptions,
 		@IAgentPluginManager private readonly _pluginManager: IAgentPluginManager,
@@ -142,7 +147,7 @@ export class PiAgent extends Disposable implements IAgent {
 
 	private async _loadModel(): Promise<void> {
 		const child = this._catalog = new PiRpcProcess(this._options.executable,
-			['--mode', 'rpc', '--no-session', '--no-extensions', '--no-skills', '--no-mcp', '--no-tools'], this._environment.userHome.fsPath, () => { });
+			this._cliArgs(['--mode', 'rpc', '--no-session', '--no-extensions', '--no-skills', '--no-mcp', '--no-tools']), this._environment.userHome.fsPath, () => { });
 		try {
 			const state = await child.request('get_state') as { model?: PiModel; thinkingLevel?: string };
 			const result = await child.request('get_available_models') as { models: PiModel[] };
@@ -348,7 +353,7 @@ export class PiAgent extends Disposable implements IAgent {
 		if (hostTools.length) {
 			args.push('--extension', join(dirname(this._options.extension), 'piHostToolsExtension.mjs'));
 		}
-		const rpc = new PiRpcProcess(this._options.executable, args, root.fsPath, event => {
+		const rpc = new PiRpcProcess(this._options.executable, this._cliArgs(args), root.fsPath, event => {
 			const expires = Date.now() + 100000;
 			queue = queue.then(() => onEvent(event, expires)).catch(error => {
 				fail(error instanceof Error ? error : new Error('Pi event processing failed'));
