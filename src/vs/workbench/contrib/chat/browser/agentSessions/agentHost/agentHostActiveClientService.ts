@@ -34,7 +34,7 @@ import { IWorkbenchEnvironmentService } from '../../../../../services/environmen
 import { AgentCustomizationSyncProvider } from './agentCustomizationSyncProvider.js';
 import { resolveCustomizationRefs, resolveLocalCustomAgents } from './agentHostLocalCustomizations.js';
 import { IAgentHostClientCustomizationsService } from './agentHostClientCustomizationsService.js';
-import { COPILOT_AGENT_HOST_ONLY_TOOL_TAG, createAgentFileToolReferenceNameResolver, toolDataToDefinition } from './agentHostToolUtils.js';
+import { piFileTools, COPILOT_AGENT_HOST_ONLY_TOOL_TAG, createAgentFileToolReferenceNameResolver, toolDataToDefinition } from './agentHostToolUtils.js';
 import { IAgentHostToolSetEnablementService, isCopilotCliSessionType, isToolEnabledInSet } from './agentHostToolSetEnablementService.js';
 import { AgentHostMcpServerSupportScope, IAgentHostMcpServerSupportScope } from './agentHostMcpServerSupportScope.js';
 import { type ISyncedCustomizationOrigin, SyncedCustomizationBundler } from './syncedCustomizationBundler.js';
@@ -507,7 +507,12 @@ export class AgentHostActiveClientService extends Disposable implements IAgentHo
 				// This recomputes whenever tools, tool sets or their members change, so the full reference names are
 				// computed once per recompute rather than once per tool.
 				const getAgentFileToolReferenceName = createAgentFileToolReferenceNameResolver(this._toolsService);
-				return coalesce(tools.filter(tool => tool.source.type !== 'mcp' && tool.id !== RenameToolId && (isCopilotSession || !tool.tags?.includes(COPILOT_AGENT_HOST_ONLY_TOOL_TAG)) && (enabledToolIds.has(tool.id) || tool === semanticSearchTool)).map(tool => {
+				const pi = sessionType === 'agent-host-pi';
+				const definitions = coalesce(tools.filter(tool => (pi || tool.source.type !== 'mcp') && tool.id !== RenameToolId && (isCopilotSession || !tool.tags?.includes(COPILOT_AGENT_HOST_ONLY_TOOL_TAG)) && (enabledToolIds.has(tool.id) || tool === semanticSearchTool || (pi && tool.source.type === 'mcp'))).map(tool => {
+					if (pi) {
+						// Tool references can coincide across MCP servers. Resolve by registry ID on the owning client.
+						return { ...toolDataToDefinition(tool, getAgentFileToolReferenceName(tool)), name: 'pi-client:' + tool.id };
+					}
 					if (!isCopilotSession) {
 						return toolDataToDefinition(tool, getAgentFileToolReferenceName(tool));
 					}
@@ -522,6 +527,14 @@ export class AgentHostActiveClientService extends Disposable implements IAgentHo
 					}
 					return toolDataToDefinition(tool, getAgentFileToolReferenceName(tool));
 				}));
+				if (pi) {
+					for (const tool of piFileTools.getTools()) {
+						if (isToolEnabledInSet(enablement, piFileTools.id, tool.id)) {
+							definitions.push({ name: tool.id });
+						}
+					}
+				}
+				return definitions;
 			});
 			this._clientToolsByType.set(sessionType, obs);
 		}

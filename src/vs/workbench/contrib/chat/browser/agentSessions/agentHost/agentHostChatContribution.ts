@@ -464,8 +464,8 @@ export class AgentHostContribution extends Disposable implements IWorkbenchContr
 			icon: ThemeIcon.fromId(Codicon.server.id),
 			customAgentTarget: agent.provider === 'copilotcli' ? Target.GitHubCopilot : undefined,
 			modelCatalogueStatus,
-			// The Tools section is surfaced for the Copilot CLI agent host only.
-			hiddenSections: agent.provider === 'copilotcli' ? [AICustomizationManagementSection.Prompts] : [AICustomizationManagementSection.Tools, AICustomizationManagementSection.Prompts],
+			// Local Pi uses the workbench tool registry.
+			hiddenSections: agent.provider === 'copilotcli' || sessionType === 'agent-host-pi' ? [AICustomizationManagementSection.Prompts] : [AICustomizationManagementSection.Tools, AICustomizationManagementSection.Prompts],
 			hideGenerateButton: true,
 			showGenerateButtonFor: agent.provider === 'copilotcli' ? [PromptsType.hook] : undefined,
 			syncProvider,

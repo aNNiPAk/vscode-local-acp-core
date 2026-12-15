@@ -3,9 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Codicon } from '../../../../../../base/common/codicons.js';
 import type { ToolDefinition } from '../../../../../../platform/agentHost/common/state/protocol/state.js';
 import { browserChatToolReferenceNames } from '../../../../../../platform/browserView/common/browserChatToolReferenceNames.js';
-import type { ILanguageModelToolsService, IToolData } from '../../../common/tools/languageModelToolsService.js';
+import { type ILanguageModelToolsService, type IToolData, type IToolSet, ToolDataSource } from '../../../common/tools/languageModelToolsService.js';
 import { withAgentToolPreferences } from '../../../../../../platform/agentHost/common/meta/agentToolCallMeta.js';
 import { withAgentToolFullReferenceName } from '../../../../../../platform/agentHost/common/meta/agentToolDefinitionMeta.js';
 
@@ -60,3 +61,15 @@ export function createAgentFileToolReferenceNameResolver(toolsService: ILanguage
 		return `vscode/${referenceName}`;
 	};
 }
+
+/** Pi runs these itself. Only their enablement crosses the active-client boundary. */
+export const piFileTools: IToolSet = {
+	id: 'pi-files', icon: Codicon.tools,
+	referenceName: 'piFiles',
+	source: ToolDataSource.Internal,
+	description: 'Pi',
+	getTools: () => ['read', 'edit', 'write'].map(name => ({
+		id: 'pi-builtin:' + name, displayName: name, modelDescription: name,
+		source: ToolDataSource.Internal, canBeReferencedInPrompt: false,
+	})),
+};

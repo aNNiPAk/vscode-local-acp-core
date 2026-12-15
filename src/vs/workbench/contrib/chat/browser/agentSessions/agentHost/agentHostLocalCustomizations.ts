@@ -120,7 +120,7 @@ export async function resolveCustomizationRefs(
 	const refs: Promise<ClientPluginCustomization | undefined>[] = snapshot.plugins
 		.filter(plugin => plugin.forwarded)
 		.map(plugin => toPluginRef(fileService, plugin));
-	const mcpServers = snapshot.mcpServers;
+	const mcpServers = sessionType === 'agent-host-pi' ? [] : snapshot.mcpServers;
 	const syncedFiles = looseFiles.filter(file => !isStandaloneSkillOrAgent(file));
 	if (isRemoteAgentHostSessionType(sessionType) && parseAgentHostHarness(sessionType) === 'copilot') {
 		syncedFiles.push({

@@ -1437,7 +1437,10 @@ export class AgentHostSessionWorkingSet extends Disposable {
 			?.find(changeset => changeset.changeKind === ChangesetKind.WorkingSet && !changeset.uriTemplate.includes('{')));
 		// Only inputs that can show the working set swap the Changes pill for it, so the Agents window keeps its pill.
 		const workingSetAvailable = derived(this, reader => this._widget.inputPart.supportsSessionWorkingSet
-			&& isCopilotAgentHostProvider(sessionState.read(reader)?.provider)
+			&& (isCopilotAgentHostProvider(sessionState.read(reader)?.provider)
+				|| (resolution.read(reader)?.connectionAuthority === 'local'
+					&& (sessionState.read(reader)?.provider === 'pi-fixture' || sessionState.read(reader)?.provider === 'pi')
+					&& sessionWorkingSetChangeset.read(reader) !== undefined))
 			&& !subagentChat.read(reader));
 		const workingSetSupported = derived(this, reader => workingSetAvailable.read(reader) && workingSetConfigured.read(reader));
 		const workingSetEnabled = derived(this, reader => workingSetSupported.read(reader)

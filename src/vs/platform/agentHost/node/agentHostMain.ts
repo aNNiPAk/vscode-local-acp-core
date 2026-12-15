@@ -29,6 +29,8 @@ import { IAgentConfigurationService, seedMultipleChatProvidersFromEnvironment } 
 import { IAgentHostCompletions } from './agentHostCompletions.js';
 import { IAgentHostClientConnectionService } from './agentHostClientConnectionService.js';
 import { CopilotAgent } from './copilot/copilotAgent.js';
+import { PiFixtureAgent } from './piFixtureAgent.js';
+import { PiAgent } from './piAgent.js';
 import { ClaudeAgent } from './claude/claudeAgent.js';
 import { ClaudeSdkPackage } from './claude/claudeAgentSdkService.js';
 import { CodexAgent } from './codex/codexAgent.js';
@@ -247,6 +249,17 @@ async function startAgentHost(): Promise<void> {
 		}
 		markStartupPhase('providers');
 		providerService.registerProvider(instantiationService.createInstance(CopilotAgent, hostLaunchKind === AgentHostLaunchKind.VSCodeMainProcess));
+		const fixtureWorkspace = process.env['VSCODE_PI_FIXTURE_WORKSPACE'];
+		if (process.env['VSCODE_DEV'] === '1' && fixtureWorkspace) {
+			providerService.registerProvider(instantiationService.createInstance(PiFixtureAgent, URI.file(fixtureWorkspace)));
+		}
+		const { VSCODE_PI_WORKSPACE: piWorkspace, VSCODE_PI_CLI: piCli, VSCODE_PI_EXTENSION: piExtension, VSCODE_PI_SESSIONS: piSessions } = process.env;
+		if (piCli && piExtension && piSessions) {
+			providerService.registerProvider(instantiationService.createInstance(PiAgent, {
+				workspace: piWorkspace ? URI.file(piWorkspace) : undefined, executable: piCli, extension: piExtension,
+				sessionDirectory: piSessions,
+			}));
+		}
 		// Claude and Codex providers are gated on two things:
 		//  1. The user-facing enable toggle (`chat.agentHost.<x>Agent.enabled`,
 		//     forwarded as an env var by the starters). Claude defaults to on.
