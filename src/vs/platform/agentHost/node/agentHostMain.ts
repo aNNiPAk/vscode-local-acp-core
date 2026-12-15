@@ -31,6 +31,7 @@ import { IAgentHostClientConnectionService } from './agentHostClientConnectionSe
 import { CopilotAgent } from './copilot/copilotAgent.js';
 import { PiFixtureAgent } from './piFixtureAgent.js';
 import { PiAgent } from './piAgent.js';
+import { resolvePiAgentConfiguration } from './piAgentConfiguration.js';
 import { ClaudeAgent } from './claude/claudeAgent.js';
 import { ClaudeSdkPackage } from './claude/claudeAgentSdkService.js';
 import { CodexAgent } from './codex/codexAgent.js';
@@ -253,12 +254,16 @@ async function startAgentHost(): Promise<void> {
 		if (process.env['VSCODE_DEV'] === '1' && fixtureWorkspace) {
 			providerService.registerProvider(instantiationService.createInstance(PiFixtureAgent, URI.file(fixtureWorkspace)));
 		}
-		const { VSCODE_PI_WORKSPACE: piWorkspace, VSCODE_PI_CLI: piCli, VSCODE_PI_EXTENSION: piExtension, VSCODE_PI_SESSIONS: piSessions } = process.env;
-		if (piCli && piExtension && piSessions) {
-			providerService.registerProvider(instantiationService.createInstance(PiAgent, {
-				workspace: piWorkspace ? URI.file(piWorkspace) : undefined, executable: piCli, extension: piExtension,
-				sessionDirectory: piSessions,
-			}));
+		try {
+			const pi = resolvePiAgentConfiguration(process.env, FileAccess.asFileUri('vs/platform/agentHost/node/piEditHandshake.mjs').fsPath);
+			if (pi) {
+				providerService.registerProvider(instantiationService.createInstance(PiAgent, {
+					workspace: pi.workspace ? URI.file(pi.workspace) : undefined,
+					executable: pi.executable, extension: pi.extension, sessionDirectory: pi.sessionDirectory,
+				}));
+			}
+		} catch (error) {
+			logService.warn('[PiAgent] Unable to load configuration', error);
 		}
 		// Claude and Codex providers are gated on two things:
 		//  1. The user-facing enable toggle (`chat.agentHost.<x>Agent.enabled`,
